@@ -27,7 +27,9 @@ image = (
     .add_local_file(ROOT / "setup.py", f"{REMOTE}/setup.py", copy=True)
     .add_local_dir(ROOT / "csrc", f"{REMOTE}/csrc", copy=True, ignore=SKIP)
     .add_local_dir(ROOT / "gpt2_cuda", f"{REMOTE}/gpt2_cuda", copy=True, ignore=SKIP)
-    .run_commands(f"cd {REMOTE} && python setup.py build_ext --inplace && ls gpt2_cuda/*.so")
+    # Modal's Python was built with clang, which this image doesn't have: use GCC instead.
+    .run_commands(f"cd {REMOTE} && CC=gcc CXX=g++ LDSHARED='gcc -shared' LDCXXSHARED='g++ -shared' "
+                  "python setup.py build_ext --inplace && ls gpt2_cuda/*.so")
     .add_local_file(ROOT / "app.py", f"{REMOTE}/app.py")
     .add_local_file(ROOT / "calculator.py", f"{REMOTE}/calculator.py")
     .add_local_dir(ROOT / "benchmarks" / "results", f"{REMOTE}/benchmarks/results", ignore=SKIP + ["*.json"])
