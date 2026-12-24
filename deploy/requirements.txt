@@ -1,0 +1,4 @@
+# CPU-only PyTorch: much smaller than the default CUDA build. Gradio's version is set in README.md.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.16.0
+transformers==5.27.1

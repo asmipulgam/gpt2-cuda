@@ -1,8 +1,11 @@
 # gpt2-cuda: accelerating GPT-2 inference with custom CUDA kernels
 
+[![Deploy to Modal](https://github.com/asmipulgam/gpt2-cuda/actions/workflows/deploy.yml/badge.svg)](https://github.com/asmipulgam/gpt2-cuda/actions/workflows/deploy.yml)
+
 GPT-2 small (124M) running in PyTorch, with its slowest non-GEMM operations replaced by
 hand-written CUDA kernels. The kernels are bound to Python as a PyTorch C++ extension
-and benchmarked end to end against PyTorch eager and `torch.compile`.
+and benchmarked end to end against PyTorch eager and `torch.compile`. A
+[web demo](#demo-app) runs the same prompt with and without the kernels and compares the timings.
 
 | Kernel | Versions | Key techniques |
 |---|---|---|
@@ -49,6 +52,11 @@ benchmarks/      baseline profiling, per-kernel and end-to-end benchmarks, Nsigh
 sycl/            SYCL/oneAPI port of the softmax kernel
 docs/            optimization notes
 notebooks/       Colab quickstart
+deploy/          demo hosting: Modal (T4), Cloud Run (L4, Terraform), Hugging Face Space (CPU)
+infra/           Terraform that lets GitHub Actions deploy to Modal
+.github/         workflow: test on a T4, then deploy
+app.py           Gradio demo: with / without the CUDA kernels, side by side
+calculator.py    exact arithmetic answers for the demo (independent of GPT-2)
 ```
 
 ## Setup
@@ -92,7 +100,79 @@ from gpt2_cuda import patch_hf_model
 hf = patch_hf_model(GPT2LMHeadModel.from_pretrained("gpt2").cuda().eval())
 ```
 
-### Why a separate model for fused attention?
+### Demo app
+
+```bash
+python app.py            # http://127.0.0.1:7860
+python app.py --share    # temporary public link, e.g. on Colab
+```
+
+Enter a prompt and choose *With CUDA kernels* (`cuda_flash`), *Without CUDA kernels*
+(the same model and GPU with plain PyTorch ops), *Compare both*, or *CPU only*. The page
+shows one output and GPT-2's timings. Options the machine can't
+run are greyed out; without an NVIDIA GPU, only *CPU only* can be selected.
+
+GPT-2 small is unreliable at arithmetic. If the prompt contains an expression, the
+output is the correct answer from `calculator.py`, which is outside the timed section and
+is never passed to GPT-2. Otherwise the output is GPT-2's text. The timings always
+measure GPT-2.
+
+## Deployment
+
+The demo is set up to run on a Tesla T4 on [Modal](https://modal.com) and deploy from GitHub:
+
+1. A code push to `main` starts [.github/workflows/deploy.yml](.github/workflows/deploy.yml).
+2. Modal builds the image, compiles the kernels and runs the whole test suite on a T4.
+3. If every test passes, the workflow publishes the demo. If not, the previous version stays online.
+
+[deploy/modal_app.py](deploy/modal_app.py) defines the image and limits: at most one GPU, shut down after two idle
+minutes, so the first visit after a break is slower. [infra/main.tf](infra/main.tf) uses Terraform to store the Modal
+token as GitHub secrets that only `main` can read.
+
+### Set it up in your own fork
+
+You need a Modal account, [Terraform](https://developer.hashicorp.com/terraform/install) and the
+[GitHub CLI](https://cli.github.com). Set a usage limit in Modal first: anyone with the link can use the demo.
+Create a token at [modal.com/settings/tokens](https://modal.com/settings/tokens), then:
+
+```bash
+gh auth login
+cd infra
+terraform init
+terraform apply -var github_owner=<your-username>    # asks for the token ID and secret
+```
+
+On macOS, `./apply.sh` reads the token from the clipboard instead; it uses the `github_owner` default in `main.tf`.
+Terraform's state file contains the token in plain text. It is ignored by git; keep it private.
+
+To deploy without GitHub:
+
+```bash
+pip install modal && modal setup
+modal run deploy/modal_app.py       # test on a T4
+modal deploy deploy/modal_app.py    # publish
+```
+
+### Other hosts
+
+**Google Cloud Run (NVIDIA L4).** [deploy/cloudrun/](deploy/cloudrun/) has a Dockerfile and Terraform for the image
+build, the page, a GPU test job and budget emails. The image builds and serves the page on CPU, but this setup has not
+been run on Cloud Run yet. It needs the [gcloud CLI](https://docs.cloud.google.com/sdk/docs/install) and a project
+with billing; GPU time is not free.
+
+```bash
+cd deploy/cloudrun
+cp terraform.tfvars.example terraform.tfvars     # then fill in your project
+terraform init && terraform apply                # the page stays private
+eval "$(terraform output -raw check_command)"    # every test on the L4, then both modes
+```
+
+To open the link to everyone, set `public = true` in `terraform.tfvars` and apply again.
+
+**Hugging Face Space (CPU).** `python deploy/deploy_space.py` publishes a version with the CUDA options greyed out and
+the saved T4 results shown. It needs a PRO account; `--dry-run` lists what would be uploaded.
+
+## Why a separate model for fused attention?
 
 `GPT2Attention`'s forward signature, mask format and cache object have changed across
 `transformers` releases, while LayerNorm and the MLP have kept a plain

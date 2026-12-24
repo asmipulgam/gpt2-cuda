@@ -1,0 +1,19 @@
+# Upload only what the image needs.
+/*
+!/setup.py
+!/app.py
+!/calculator.py
+!/csrc
+!/gpt2_cuda
+!/tests
+!/deploy
+!/benchmarks
+/benchmarks/*
+!/benchmarks/results
+/benchmarks/results/*.json
+/deploy/cloudrun/.terraform
+/deploy/cloudrun/*.tfstate*
+/deploy/cloudrun/*.tfvars
+__pycache__
+*.so
+.DS_Store

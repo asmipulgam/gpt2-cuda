@@ -16,6 +16,7 @@ Backends (see BACKENDS):
 """
 from dataclasses import dataclass
 import math
+import time
 
 import torch
 import torch.nn as nn
@@ -215,3 +216,38 @@ class GPT2(nn.Module):
                 break
             logits = self.forward(nxt if use_cache else idx, cache, last_only=True)
         return idx
+
+    @torch.no_grad()
+    def generate_with_stats(self, idx, max_new_tokens):
+        """Greedy decoding with a KV cache, like generate(), plus timings.
+
+        Returns (token ids, stats). Prefill covers the prompt and the first new
+        token; decode covers the remaining max_new_tokens - 1.
+        """
+        if max_new_tokens < 1:
+            raise ValueError("max_new_tokens must be at least 1")
+
+        def now():
+            if idx.is_cuda:
+                torch.cuda.synchronize(idx.device)  # kernels run asynchronously
+            return time.perf_counter()
+
+        B, T = idx.shape
+        start = now()
+        cache = KVCache(self.config, B, T + max_new_tokens, idx.device)
+        nxt = self.forward(idx, cache, last_only=True)[:, -1].argmax(dim=-1, keepdim=True)
+        tokens = [idx, nxt]
+        prefilled = now()
+        for _ in range(max_new_tokens - 1):
+            nxt = self.forward(nxt, cache, last_only=True)[:, -1].argmax(dim=-1, keepdim=True)
+            tokens.append(nxt)
+        end = now()
+
+        total = end - start
+        stats = {
+            "prefill_ms": (prefilled - start) * 1e3,
+            "decode_ms_per_token": (end - prefilled) * 1e3 / (max_new_tokens - 1) if max_new_tokens > 1 else 0.0,
+            "total_ms": total * 1e3,
+            "tokens_per_s": B * max_new_tokens / total,
+        }
+        return torch.cat(tokens, dim=1), stats

@@ -14,3 +14,9 @@ benchmarks/results/*.sqlite
 
 sycl/softmax_sycl
 .DS_Store
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars

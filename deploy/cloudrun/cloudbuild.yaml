@@ -1,0 +1,8 @@
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: [build, -f, deploy/cloudrun/Dockerfile, -t, $_IMAGE, .]
+images: [$_IMAGE]
+serviceAccount: projects/$PROJECT_ID/serviceAccounts/gpt2-cuda-build@$PROJECT_ID.iam.gserviceaccount.com
+timeout: 3600s
+options:
+  logging: CLOUD_LOGGING_ONLY

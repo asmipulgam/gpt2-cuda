@@ -1,0 +1,46 @@
+# Tests the demo on a Tesla T4 on Modal, then publishes it if every test passes.
+# The Modal token comes from the "modal" environment, created by infra/main.tf.
+name: Deploy to Modal
+
+on:
+  push:
+    branches: [main]
+    paths: # only what changes the deployed demo
+      - .github/workflows/deploy.yml
+      - app.py
+      - calculator.py
+      - setup.py
+      - csrc/**
+      - gpt2_cuda/**
+      - tests/**
+      - benchmarks/results/**
+      - deploy/modal_app.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: # one deployment at a time
+  group: modal
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: modal
+    timeout-minutes: 60
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install modal==1.7.1
+      - name: Test on a T4
+        run: modal run deploy/modal_app.py
+      - name: Publish
+        run: modal deploy deploy/modal_app.py
